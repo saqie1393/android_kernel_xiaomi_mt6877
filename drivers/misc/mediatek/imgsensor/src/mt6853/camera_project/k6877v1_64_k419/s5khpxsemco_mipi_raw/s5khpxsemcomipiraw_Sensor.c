@@ -54,11 +54,11 @@
 #define LOG_TAG "s5khpxsemco"
 #define S5KHPXSEMCO_LOG_INF(format, args...) pr_err(LOG_TAG "[%s] " format, __func__, ##args)
 #define S5KHPXSEMCO_LOG_DBG(format, args...) pr_debug(LOG_TAG "[%s] " format, __func__, ##args)
-//#define VENDOR_ID 0x07
+#define VENDOR_ID 0x03
 
 static DEFINE_SPINLOCK(imgsensor_drv_lock);
 static bool bIsLongExposure = KAL_FALSE;
-kal_uint32 sensor_version;
+kal_uint32 sensor_version = 0;
 
 static struct imgsensor_info_struct imgsensor_info = {
 	.sensor_id = S5KHPXSEMCO_SENSOR_ID,		//record sensor id defined in Kd_imgsensor.h
@@ -230,6 +230,7 @@ static struct imgsensor_struct imgsensor = {
 	.i2c_write_id = 0x20,//record current sensor's i2c write id
 	.current_ae_effective_frame = 2,
 	.is_writen_otp_done = KAL_FALSE,
+	.vendor_id = 0,
 };
 
 /* Sensor output window information*/
@@ -318,14 +319,29 @@ static void write_cmos_sensor(kal_uint32 addr, kal_uint32 para)
 	iWriteRegI2CTiming(pu_send_cmd, 4, imgsensor.i2c_write_id, imgsensor_info.i2c_speed);
 }
 
+static kal_uint16 get_vendor_id(void)
+{
+	kal_uint16 get_byte = 0;
+	char pusendcmd[2] = {(char)(0x01 >> 8), (char)(0x01 & 0xFF) };
+
+	iReadRegI2CTiming(pusendcmd, 2, (u8 *)&get_byte, 1, 0xA2, imgsensor_info.i2c_speed);
+	return get_byte;
+}
+
 static kal_uint32 return_sensor_id(void)
 {
 	kal_uint32 sensor_id = 0;
 
 	sensor_id = ((read_cmos_sensor(SENSOR_ID_ADDR) << 8) | read_cmos_sensor(SENSOR_ID_ADDR + 1));
-	sensor_version = ((read_cmos_sensor(0x000f)<<8)|read_cmos_sensor(0x0010));
+	if (sensor_version == 0)
+		sensor_version = ((read_cmos_sensor(0x000f)<<8)|read_cmos_sensor(0x0010));
 
-	S5KHPXSEMCO_LOG_INF("[%s] sensor_id: 0x%x,sensor_version:0x%x\n", __func__, sensor_id, sensor_version);
+	imgsensor.vendor_id = get_vendor_id();
+
+	if (VENDOR_ID != imgsensor.vendor_id)
+		sensor_id = 0xFFFF;
+
+	S5KHPXSEMCO_LOG_INF("[%s] sensor_id: 0x%x,sensor_version:0x%x,vendor_id:0x%x\n", __func__, sensor_id, sensor_version, imgsensor.vendor_id);
 
 	return sensor_id;
 }
