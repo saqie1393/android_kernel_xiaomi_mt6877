@@ -569,7 +569,7 @@ static int lcm_disable(struct drm_panel *panel)
 	return 0;
 }
 
-int panel_power_off(struct drm_panel *panel)
+static int panel_power_off(struct drm_panel *panel)
 {
 	struct lcm *ctx = panel_to_lcm(panel);
 
@@ -632,7 +632,7 @@ static int lcm_unprepare(struct drm_panel *panel)
 	return 0;
 }
 
-int panel_power_on(struct drm_panel *panel)
+static int panel_power_on(struct drm_panel *panel)
 {
 	struct lcm *ctx = panel_to_lcm(panel);
 	int ret;
