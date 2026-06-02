@@ -1,0 +1,44 @@
+name: Build Kernel with KernelSU-Next
+
+on:
+  workflow_dispatch:  # Manually trigger
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Kernel Source
+      uses: actions/checkout@v4
+      
+    - name: Install Dependencies
+      run: |
+        sudo apt update
+        sudo apt install -y git make bc flex bison libssl-dev libelf-dev
+        sudo apt install -y device-tree-compiler lz4 xz-utils
+        
+    - name: Setup Toolchains
+      run: |
+        mkdir -p ~/toolchains
+        cd ~/toolchains
+        wget https://github.com/ravindu644/Android-Kernel-Tutorials/releases/download/toolchains/clang-r353983c.tar.gz
+        tar -xf clang-r353983c.tar.gz
+        wget https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz
+        tar -xf arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz
+        
+    - name: Patch Kernel with KernelSU-Next
+      run: |
+        curl -LSs "https://raw.githubusercontent.com/rifsxd/KernelSU-Next/next/kernel/setup.sh" | bash -
+        # ... aapke susfs patches yahan ...
+        
+    - name: Build Kernel
+      run: |
+        export PATH=~/toolchains/clang-r353983c/bin:$PATH
+        export CROSS_COMPILE=~/toolchains/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-
+        make ARCH=arm64 ruby_defconfig
+        make ARCH=arm64 CC=clang -j$(nproc)
+        
+    - name: Upload Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: kernel-image
+        path: arch/arm64/boot/Image
