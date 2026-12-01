@@ -103,5 +103,7 @@ jobs:
             ${{ env.OUT_DIR }}/arch/arm64/boot/Image
             ${{ env.OUT_DIR }}/arch/arm64/boot/Image.gz
             ${{ env.OUT_DIR }}/.config
+            ${{ env.OUT_DIR }}/Module.symvers
+            ${{ env.OUT_DIR }}/System.map
             build.log
           if-no-files-found: warn
