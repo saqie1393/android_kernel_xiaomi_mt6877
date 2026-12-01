@@ -6,6 +6,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       ARCH: arm64
       DEFCONFIG: ruby_user_defconfig
@@ -113,3 +115,15 @@ jobs:
             ${{ env.OUT_DIR }}/System.map
             build.log
           if-no-files-found: warn
+
+      # Draft release (not public) so the kernel can also be fetched without
+      # the artifact storage, e.g. to repack a stock boot.img for fastboot.
+      - name: Attach kernel to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ruby-stock-ksu-${GITHUB_RUN_ID}"
+          gh release create "$tag" --draft --target "$GITHUB_SHA" \
+            --title "ruby stock kernel + KernelSU-Next (run ${GITHUB_RUN_ID})" \
+            --notes "Kernel $STOCK_RELEASE built from ${GITHUB_SHA}." \
+            $OUT_DIR/arch/arm64/boot/Image $OUT_DIR/arch/arm64/boot/Image.gz
