@@ -1,0 +1,107 @@
+name: Build stock ruby kernel with KernelSU-Next
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ARCH: arm64
+      DEFCONFIG: ruby_user_defconfig
+      OUT_DIR: out
+      # Must match `uname -r` of the stock kernel so that Xiaomi's vendor
+      # modules (vermagic) keep loading.
+      STOCK_RELEASE: 4.19.191-g52c8d4a17c63
+    steps:
+      - name: Checkout kernel source (with KernelSU-Next submodule)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Unshallow KernelSU-Next (needed for correct KSU version number)
+        run: git -C KernelSU-Next fetch --unshallow --tags || git -C KernelSU-Next fetch --tags
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h .
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev cpio lz4 xz-utils \
+            device-tree-compiler python3 \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
+
+      - name: Setup AOSP Clang (r383902 = same as stock, fallback r416183b)
+        run: |
+          mkdir -p "$HOME/clang"
+          ok=0
+          for br in android11-qpr3-release android11-release; do
+            url="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/$br/clang-r383902.tar.gz"
+            if curl -fsSL "$url" -o /tmp/clang.tar.gz && tar -xzf /tmp/clang.tar.gz -C "$HOME/clang" && [ -x "$HOME/clang/bin/clang" ]; then
+              ok=1; echo "Using clang-r383902 from $br"; break
+            fi
+            rm -rf "$HOME/clang"/*
+          done
+          if [ "$ok" != 1 ]; then
+            echo "r383902 not available, falling back to r416183b"
+            rm -rf "$HOME/clang"
+            git clone --depth=1 \
+              https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r416183b \
+              "$HOME/clang"
+          fi
+          echo "$HOME/clang/bin" >> "$GITHUB_PATH"
+
+      - name: Build kernel
+        run: |
+          clang --version
+          # LOCALVERSION= stops setlocalversion from appending "+"
+          MAKE_ARGS="O=$OUT_DIR ARCH=$ARCH LLVM=1 LLVM_IAS=1 LOCALVERSION= \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          make $MAKE_ARGS $DEFCONFIG
+          grep -E '^CONFIG_KSU' $OUT_DIR/.config
+          release=$(make -s $MAKE_ARGS kernelrelease)
+          echo "kernelrelease: $release"
+          if [ "$release" != "$STOCK_RELEASE" ]; then
+            echo "::error::kernelrelease $release does not match stock $STOCK_RELEASE"
+            exit 1
+          fi
+          make $MAKE_ARGS -j"$(nproc --all)" 2>&1 | tee build.log
+          ls -la $OUT_DIR/arch/arm64/boot/
+
+      - name: Verify KernelSU-Next is built in
+        run: |
+          grep -q 'Hook mode: Manual' build.log
+          strings $OUT_DIR/vmlinux | grep -m1 -i 'kernelsu'
+
+      - name: Package AnyKernel3 flashable zip
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
+          rm -rf ak3/.git ak3/.github ak3/README.md ak3/modules ak3/patch ak3/ramdisk
+          cp .github/anykernel/anykernel.sh ak3/anykernel.sh
+          # Ship the raw Image: magiskboot re-compresses it to match the stock boot.img format
+          cp $OUT_DIR/arch/arm64/boot/Image ak3/
+          echo "ZIP_NAME=KernelSU-Next-ruby-stock-$(date +%Y%m%d-%H%M)" >> "$GITHUB_ENV"
+
+      # GitHub zips the folder on download, so the artifact is directly flashable
+      - name: Upload AnyKernel3 zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}
+          path: ak3/
+
+      - name: Upload raw kernel images
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-images
+          path: |
+            ${{ env.OUT_DIR }}/arch/arm64/boot/Image
+            ${{ env.OUT_DIR }}/arch/arm64/boot/Image.gz
+            ${{ env.OUT_DIR }}/.config
+            build.log
+          if-no-files-found: warn
