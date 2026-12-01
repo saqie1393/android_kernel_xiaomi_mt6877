@@ -26,6 +26,11 @@ struct seccomp_filter;
  *          is no read locking.
  */
 struct seccomp {
+	/*
+	 * KernelSU-Next: "atomic_t filter_count;" is intentionally NOT added
+	 * here. It is only used on kernels >= 5.9 and adding it would change
+	 * task_struct layout and break stock vendor modules.
+	 */
 	int mode;
 	struct seccomp_filter *filter;
 };
