@@ -79,6 +79,12 @@ jobs:
           grep -q 'Hook mode: Manual' build.log
           strings $OUT_DIR/vmlinux | grep -m1 -i 'kernelsu'
 
+      - name: Print Module.symvers (for checking stock vendor module CRCs)
+        run: |
+          echo "=====BEGIN Module.symvers====="
+          cat $OUT_DIR/Module.symvers
+          echo "=====END Module.symvers====="
+
       - name: Package AnyKernel3 flashable zip
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
